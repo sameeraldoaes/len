@@ -133,10 +133,22 @@ jobs:
               raise SystemExit("Expected TWRP and Omni Soong files are missing")
 
           text = omni_bp.read_text()
+          def remove_module(source, module_type, module_name):
+              pattern = re.compile(rf"(?ms)^{re.escape(module_type)}\s*\{{.*?^\}}\s*\n")
+              matches = [match for match in pattern.finditer(source) if f'name: "{module_name}"' in match.group()]
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected one {module_type} module named {module_name}")
+              match = matches[0]
+              return source[:match.start()] + source[match.end():]
+
+          for module_type, module_name in [
+              ("bootstrap_go_package", "soong-omnirom-generator"),
+              ("omni_generator", "generated_kernel_includes"),
+              ("cc_library_headers", "generated_kernel_headers"),
+          ]:
+              text = remove_module(text, module_type, module_name)
+
           replacements = [
-              ('name: "generated_kernel_includes",', 'name: "omni_generated_kernel_includes",', 1),
-              ('"generated_kernel_includes"', '"omni_generated_kernel_includes"', 2),
-              ('name: "generated_kernel_headers",', 'name: "omni_generated_kernel_headers",', 1),
               ('name: "vendor_init",', 'name: "omni_vendor_init",', 1),
               ('vendor_init {', 'omni_vendor_init {', 1),
               ('name: "vendor_init_defaults",', 'name: "omni_vendor_init_defaults",', 1),
@@ -155,6 +167,8 @@ jobs:
               if actual != expected:
                   raise SystemExit(f"Expected {expected} occurrences of {old!r}; found {actual}")
               text = text.replace(old, new)
+          if "KERNEL_MAKE_CMD" in text:
+              raise SystemExit("Omni kernel make variables remain after generator removal")
           omni_bp.write_text(text)
 
           name_pattern = re.compile(r'^\s*name:\s*"([^"]+)"\s*,', re.MULTILINE)
@@ -163,6 +177,9 @@ jobs:
           duplicates = sorted(twrp_names.keys() & omni_names.keys())
           if duplicates:
               raise SystemExit("TWRP/Omni Soong name collisions remain: " + ", ".join(duplicates))
+          for name in ["generated_kernel_includes", "generated_kernel_headers"]:
+              if twrp_names[name] != 1 or omni_names[name] != 0:
+                  raise SystemExit(f"Expected TWRP-only kernel-header module {name}")
           for _, new, _ in replacements:
               if new.startswith('name: "'):
                   name = new.split('"')[1]
