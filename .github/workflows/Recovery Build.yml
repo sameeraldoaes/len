@@ -105,6 +105,21 @@ jobs:
           repo sync -j"$(nproc --all)"
         working-directory: workspace
 
+      - name: Namespace TWRP Soong generator
+        run: |
+          twrp_generator=vendor/twrp/build/soong/generator/generator.go
+          omni_generator=vendor/omni/build/soong/generator/generator.go
+          old='android.NewPackageContext("android/soong/generator")'
+          new='android.NewPackageContext("android/soong/twrp_generator")'
+          test -f "$twrp_generator"
+          test -f "$omni_generator"
+          test "$(grep -Fc "$old" "$twrp_generator")" -eq 1
+          test "$(grep -Fc "$old" "$omni_generator")" -eq 1
+          sed -i "s|$old|$new|" "$twrp_generator"
+          test "$(grep -Fc "$new" "$twrp_generator")" -eq 1
+          test "$(grep -Fc "$old" "$omni_generator")" -eq 1
+        working-directory: workspace
+
       - name: Set swap space
         uses: pierotofy/set-swap-space@master
         with:
