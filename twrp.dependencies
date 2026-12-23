@@ -2,7 +2,7 @@
   {
     "remote": "github",
     "repository": "omnirom/android_vendor_omni",
-    "target_path": "vendor/omni",
+    "target_path": "vendor/twrp",
     "branch": "android-12.1"
   }
 ]
