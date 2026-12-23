@@ -120,6 +120,59 @@ jobs:
           test "$(grep -Fc "$old" "$omni_generator")" -eq 1
         working-directory: workspace
 
+      - name: Namespace overlapping Omni Soong modules
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          from pathlib import Path
+          import re
+
+          twrp_bp = Path("vendor/twrp/build/soong/Android.bp")
+          omni_bp = Path("vendor/omni/build/soong/Android.bp")
+          if not twrp_bp.is_file() or not omni_bp.is_file():
+              raise SystemExit("Expected TWRP and Omni Soong files are missing")
+
+          text = omni_bp.read_text()
+          replacements = [
+              ('name: "generated_kernel_includes",', 'name: "omni_generated_kernel_includes",', 1),
+              ('"generated_kernel_includes"', '"omni_generated_kernel_includes"', 2),
+              ('name: "generated_kernel_headers",', 'name: "omni_generated_kernel_headers",', 1),
+              ('name: "vendor_init",', 'name: "omni_vendor_init",', 1),
+              ('vendor_init {', 'omni_vendor_init {', 1),
+              ('name: "vendor_init_defaults",', 'name: "omni_vendor_init_defaults",', 1),
+              ('name: "enforce_ab_ota_partition_list",', 'name: "omni_enforce_ab_ota_partition_list",', 1),
+              ('enforce_ab_ota_partition_list {', 'omni_enforce_ab_ota_partition_list {', 1),
+              ('name: "enforce_ab_ota_partition_list_defaults",', 'name: "omni_enforce_ab_ota_partition_list_defaults",', 1),
+              ('name: "vold_hw_fde",', 'name: "omni_vold_hw_fde",', 1),
+              ('vold_hw_fde {', 'omni_vold_hw_fde {', 1),
+              ('name: "vold_hw_fde_defaults",', 'name: "omni_vold_hw_fde_defaults",', 1),
+              ('name: "vold_hw_fde_perf",', 'name: "omni_vold_hw_fde_perf",', 1),
+              ('vold_hw_fde_perf {', 'omni_vold_hw_fde_perf {', 1),
+              ('name: "vold_hw_fde_perf_defaults",', 'name: "omni_vold_hw_fde_perf_defaults",', 1),
+          ]
+          for old, new, expected in replacements:
+              actual = text.count(old)
+              if actual != expected:
+                  raise SystemExit(f"Expected {expected} occurrences of {old!r}; found {actual}")
+              text = text.replace(old, new)
+          omni_bp.write_text(text)
+
+          name_pattern = re.compile(r'^\s*name:\s*"([^"]+)"\s*,', re.MULTILINE)
+          twrp_names = Counter(name_pattern.findall(twrp_bp.read_text()))
+          omni_names = Counter(name_pattern.findall(text))
+          duplicates = sorted(twrp_names.keys() & omni_names.keys())
+          if duplicates:
+              raise SystemExit("TWRP/Omni Soong name collisions remain: " + ", ".join(duplicates))
+          for _, new, _ in replacements:
+              if new.startswith('name: "'):
+                  name = new.split('"')[1]
+                  if omni_names[name] != 1:
+                      raise SystemExit(f"Expected exactly one renamed Omni declaration: {name}")
+              elif new not in text:
+                  raise SystemExit(f"Expected renamed Omni reference: {new}")
+          PY
+        working-directory: workspace
+
       - name: Set swap space
         uses: pierotofy/set-swap-space@master
         with:
