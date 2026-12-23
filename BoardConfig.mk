@@ -51,6 +51,9 @@ BOARD_KERNEL_SEPARATED_DTBO := true
 TARGET_KERNEL_CONFIG := lancelot_defconfig
 TARGET_KERNEL_SOURCE := kernel/xiaomi/lancelot
 
+# Let Omni own the prebuilt kernel target; TWRP registers a duplicate rule.
+TARGET_NO_KERNEL_OVERRIDE := true
+
 # Kernel - prebuilt
 TARGET_FORCE_PREBUILT_KERNEL := true
 ifeq ($(TARGET_FORCE_PREBUILT_KERNEL),true)
