@@ -1,0 +1,139 @@
+name: Recovery Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      MANIFEST_URL:
+        description: Manifest repository URL
+        required: true
+        default: https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp
+      MANIFEST_BRANCH:
+        description: Manifest branch
+        required: true
+        default: twrp-12.1
+      DEVICE_TREE_URL:
+        description: Device tree repository URL
+        required: true
+        default: https://github.com/sameeraldoaes/len
+      DEVICE_TREE_BRANCH:
+        description: Device tree branch
+        required: true
+        default: sameeraldoaes-twrp-lancelot-build
+      DEVICE_PATH:
+        description: Device tree path in the Android source
+        required: true
+        default: device/xiaomi/lancelot
+      DEVICE_NAME:
+        description: Device name
+        required: true
+        default: lancelot
+      MAKEFILE_NAME:
+        description: Lunch product name
+        required: true
+        default: omni_lancelot
+      BUILD_TARGET:
+        description: Recovery target
+        required: true
+        default: recovery
+
+jobs:
+  build:
+    if: github.event.repository.owner.id == github.event.sender.id
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out workflow repository
+        uses: actions/checkout@v4
+
+      - name: Check out builder utilities
+        uses: actions/checkout@v4
+        with:
+          repository: Pattonm644/-Action-TWRP-Builder
+          ref: main
+          path: builder
+
+      - name: Install OpenJDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "11"
+
+      - name: Prepare build environment
+        run: |
+          sudo apt update
+          sudo apt install -yq \
+            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+            git gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev \
+            lib32z1-dev liblz4-tool libncurses-dev libsdl1.2-dev libssl-dev \
+            libxml2 libxml2-utils lzop pngcrush python3 \
+            rsync schedtool squashfs-tools xsltproc zip zlib1g-dev
+
+      - name: Install repo tool
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod +x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Initialize manifest
+        env:
+          MANIFEST_URL: ${{ github.event.inputs.MANIFEST_URL }}
+          MANIFEST_BRANCH: ${{ github.event.inputs.MANIFEST_BRANCH }}
+        run: |
+          mkdir -p workspace
+          cd workspace
+          repo init --depth=1 -u "$MANIFEST_URL" -b "$MANIFEST_BRANCH"
+
+      - name: Sync manifest
+        run: repo sync -j"$(nproc --all)" --force-sync
+        working-directory: workspace
+
+      - name: Clone device tree
+        env:
+          DEVICE_TREE_URL: ${{ github.event.inputs.DEVICE_TREE_URL }}
+          DEVICE_TREE_BRANCH: ${{ github.event.inputs.DEVICE_TREE_BRANCH }}
+          DEVICE_PATH: ${{ github.event.inputs.DEVICE_PATH }}
+        run: git clone --depth=1 --branch "$DEVICE_TREE_BRANCH" "$DEVICE_TREE_URL" "$DEVICE_PATH"
+        working-directory: workspace
+
+      - name: Sync device dependencies
+        env:
+          DEVICE_PATH: ${{ github.event.inputs.DEVICE_PATH }}
+        run: |
+          bash "$GITHUB_WORKSPACE/builder/scripts/convert.sh" "$DEVICE_PATH/twrp.dependencies"
+          repo sync -j"$(nproc --all)"
+        working-directory: workspace
+
+      - name: Set swap space
+        uses: pierotofy/set-swap-space@master
+        with:
+          swap-size-gb: 12
+
+      - name: Build recovery
+        env:
+          MAKEFILE_NAME: ${{ github.event.inputs.MAKEFILE_NAME }}
+          BUILD_TARGET: ${{ github.event.inputs.BUILD_TARGET }}
+        run: |
+          source build/envsetup.sh
+          export ALLOW_MISSING_DEPENDENCIES=true
+          lunch "${MAKEFILE_NAME}-eng"
+          make clean
+          make "${BUILD_TARGET}image" -j"$(nproc --all)"
+        working-directory: workspace
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            workspace/out/target/product/${{ github.event.inputs.DEVICE_NAME }}/${{ github.event.inputs.BUILD_TARGET }}.img
+            workspace/out/target/product/${{ github.event.inputs.DEVICE_NAME }}/*.zip
+            workspace/out/target/product/${{ github.event.inputs.DEVICE_NAME }}/*vendor*.img
+          name: lancelot-${{ github.run_id }}
+          tag_name: ${{ github.run_id }}
+          body: |
+            Manifest: ${{ github.event.inputs.MANIFEST_BRANCH }}
+            Device: ${{ github.event.inputs.DEVICE_NAME }}
+            Target: ${{ github.event.inputs.BUILD_TARGET }}.img
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

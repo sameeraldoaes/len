@@ -1,0 +1,8 @@
+[
+  {
+    "remote": "github",
+    "repository": "omnirom/android_vendor_omni",
+    "target_path": "vendor/omni",
+    "branch": "android-12.1"
+  }
+]
