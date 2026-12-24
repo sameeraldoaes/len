@@ -1,6 +1,7 @@
 on init
     setprop sys.usb.configfs 1
     setprop sys.usb.ffs.aio_compat 1
+    setprop sys.usb.controller "musb-hdrc"
     chown system system /sys/bus/platform/drivers/mtk-kpd/kpd_long_press_is_reboot
     # write  /sys/bus/platform/drivers/mtk-kpd/kpd_long_press_is_reboot 0
 
